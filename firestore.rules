@@ -1,7 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Produccion.
     match /capacitaciones/{document} {
+      allow read, write: if request.auth != null;
+    }
+
+    // QA. Misma regla y misma forma de los documentos, pero coleccion aparte:
+    // asi una prueba no aparece en el panel de produccion ni dispara el control
+    // de "ya existe una capacitacion en esta fecha y hora".
+    // El nombre lo elige `src/entorno.ts` segun VITE_ENTORNO.
+    match /capacitaciones_qa/{document} {
       allow read, write: if request.auth != null;
     }
   }

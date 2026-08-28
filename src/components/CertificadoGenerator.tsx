@@ -15,6 +15,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import { auth, db } from "../firebase";
+import { COLECCION_CAPACITACIONES } from "../entorno";
 import diplomaImg from "../assets/diploma.jpg";
 import "./CertificadoGenerator.css";
 
@@ -338,7 +339,7 @@ const CertificadoGenerator = () => {
         return;
       }
 
-      const q = query(collection(db, "capacitaciones"), orderBy("creadoEn", "desc"));
+      const q = query(collection(db, COLECCION_CAPACITACIONES), orderBy("creadoEn", "desc"));
       unsubFirestore = onSnapshot(
         q,
         (snap) => {
@@ -623,7 +624,7 @@ const CertificadoGenerator = () => {
         "No se pudo refrescar tu sesión. Cierra sesión y vuelve a iniciar.",
       );
     }
-    const ref = await addDoc(collection(db, "capacitaciones"), {
+    const ref = await addDoc(collection(db, COLECCION_CAPACITACIONES), {
       empresa: rapidoForm.empresa.trim(),
       nombre: rapidoForm.empresa.trim(),
       nit: rapidoForm.nit.trim(),

@@ -6,11 +6,16 @@ Aplicación web interna del **Centro Jurídico Internacional** para gestionar ca
 
 ## Entornos
 
-| Entorno | URL |
-|---------|-----|
-| Producción (dominio personalizado) | https://certificados.centrojuridicointernacional.co |
-| Producción (Firebase Hosting) | https://certificados-cji.web.app |
-| Local (desarrollo) | http://localhost:5173 |
+| Entorno | Rama | URL |
+|---------|------|-----|
+| Producción (dominio personalizado) | `main` | https://certificados.centrojuridicointernacional.co |
+| Producción (Firebase Hosting) | `main` | https://certificados-cji.web.app |
+| **QA** | `qa` | https://certificados-cji-qa.web.app |
+| Local (desarrollo) | — | http://localhost:5173 |
+
+Los dos sitios viven en el **mismo proyecto Firebase**, como sitios distintos de
+Hosting. Cada rama despliega al suyo automáticamente; ver
+[Entorno de QA](#entorno-de-qa).
 
 **Proyecto Firebase:** `certificados-cji` · Plan Spark · Región Firestore `nam5` · Propietario `desarrollo1@centrojuridicointernacional.com`.
 
@@ -30,6 +35,7 @@ Aplicación web interna del **Centro Jurídico Internacional** para gestionar ca
 - [Configuración local](#configuración-local)
 - [Variables de entorno](#variables-de-entorno)
 - [Scripts disponibles](#scripts-disponibles)
+- [Entorno de QA](#entorno-de-qa)
 - [Despliegue a Firebase](#despliegue-a-firebase)
 - [Reglas de seguridad de Firestore](#reglas-de-seguridad-de-firestore)
 - [Optimizaciones aplicadas](#optimizaciones-aplicadas)
@@ -339,6 +345,10 @@ Abrir [http://localhost:5173](http://localhost:5173).
 Crear un archivo `.env` en la raíz con:
 
 ```env
+# Entorno: `produccion` (por defecto) o `qa`. Ver "Entorno de QA".
+# En los despliegues lo pone el workflow segun la rama, no se toca a mano.
+VITE_ENTORNO=produccion
+
 # Firebase — proyecto certificados-cji
 VITE_FIREBASE_API_KEY=...
 VITE_FIREBASE_AUTH_DOMAIN=...
@@ -369,6 +379,59 @@ VITE_EMAILJS_PUBLIC_KEY=...
 
 ---
 
+## Entorno de QA
+
+QA y producción son **el mismo código compilado dos veces**, contra el **mismo
+proyecto Firebase** y con las mismas credenciales. Nada impide técnicamente que
+una prueba en QA guarde una capacitación real y le mande el correo con el enlace
+de Meet a la empresa cliente. Lo único que lo impide es la variable
+`VITE_ENTORNO`, que [`src/entorno.ts`](src/entorno.ts) traduce a tres cosas:
+
+| | Producción | QA |
+|---|---|---|
+| Colección de Firestore | `capacitaciones` | `capacitaciones_qa` |
+| Correo por EmailJS | Se envía | **No se envía** |
+| Banda de aviso en pantalla | No | Sí |
+| Buscadores | Indexable | `noindex` |
+
+Los valores por defecto son los de producción: un `npm run build` a secas
+compila exactamente como siempre. En los despliegues no se deja al azar — lo
+decide la rama, en [`deploy.yml`](.github/workflows/deploy.yml).
+
+**La banda de aviso no es decorativa.** QA es una copia idéntica de la página
+real en una dirección parecida; sin algo que las distinga, alguien puede agendar
+ahí una capacitación de verdad y quedarse esperando un correo que nunca se envió.
+
+### Cómo se verifica qué entorno está viendo
+
+El build estampa una marca en el HTML. Con *Ver código fuente* en el navegador:
+
+```html
+<meta name="cji-entorno" content="produccion" />
+```
+
+El workflow comprueba esa misma marca antes de publicar, y aborta si un build de
+QA iba camino a producción. Se lee del HTML y no del JavaScript a propósito: en
+el bundle el minificador conserva las dos cadenas —`capacitaciones` y
+`capacitaciones_qa`— aunque solo se use una, así que buscarlas ahí no distingue
+nada. Está comprobado, no supuesto.
+
+### Lo que QA sigue compartiendo con producción
+
+Conviene tenerlo presente al probar:
+
+- **La misma base de datos**, solo que en otra colección. Un error en las reglas
+  de Firestore afecta a las dos.
+- **Los mismos usuarios de Authentication.** Se entra con la misma cuenta.
+- **El mismo proyecto Firebase**, así que las cuotas se comparten.
+
+Para aislar más que esto haría falta un proyecto Firebase aparte, con su propia
+facturación y su propia lista de usuarios. No se hizo porque para este sistema
+—donde lo que hay que evitar es ensuciar el listado y mandar correos— la
+separación por colección cubre el riesgo real.
+
+---
+
 ## Despliegue a Firebase
 
 El proyecto se despliega a **Firebase Hosting** del proyecto `certificados-cji`.
@@ -381,17 +444,31 @@ El proyecto se despliega a **Firebase Hosting** del proyecto `certificados-cji`.
 
 ### Comandos
 
+El despliegue normal es **automático**: cada push a `qa` publica en el sitio de
+QA y cada push a `main` publica en producción
+([`deploy.yml`](.github/workflows/deploy.yml)). A `main` solo se llega por Pull
+Request, así que nada entra a producción sin revisión.
+
+A mano, si hace falta, hay que decir **a qué sitio** — con dos sitios en el
+proyecto, un `firebase deploy` a secas publicaría en los dos:
+
 ```bash
-# 1. Compilar la app
+# QA
+VITE_ENTORNO=qa npm run build
+firebase deploy --only hosting:qa
+
+# Producción
 npm run build
+firebase deploy --only hosting:produccion
 
-# 2. Desplegar todo (Hosting + reglas de Firestore)
-firebase deploy
-
-# Variantes:
-firebase deploy --only hosting          # Solo el sitio
-firebase deploy --only firestore:rules  # Solo las reglas
+# Las reglas de Firestore son comunes a los dos entornos
+firebase deploy --only firestore:rules
 ```
+
+> Ojo con compilar y desplegar por separado: `dist/` es el mismo directorio para
+> los dos sitios. Si compilas QA y luego despliegas a producción sin volver a
+> compilar, publicas el build de QA. El workflow no tiene ese problema porque
+> compila y publica en la misma corrida, y además verifica la marca del HTML.
 
 Al terminar, el deploy responde con la URL pública. El dominio personalizado `certificados.centrojuridicointernacional.co` está configurado vía CNAME en Bluehost apuntando a `certificados-cji.web.app`.
 

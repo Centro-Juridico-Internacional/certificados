@@ -1,0 +1,125 @@
+name: Deploy a Firebase Hosting
+
+# Modelo de ramas:
+#   push a  qa   -> despliega al sitio de QA   (certificados-cji-qa.web.app)
+#   push a  main -> despliega a PRODUCCION     (certificados-cji.web.app)
+#
+# A `main` solo se llega por Pull Request con rama protegida, asi que nada
+# entra a produccion sin la revision del lider.
+on:
+  push:
+    branches: [main, qa]
+  workflow_dispatch:
+
+# Evita que dos despliegues de la misma rama se pisen.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # El .env no esta versionado: en CI las variables VITE_* vienen de los
+      # secrets del repo. Si falta alguna, Vite compila igual y el sitio sale
+      # sin poder conectarse a Firebase ni enviar correos, sin avisar de nada.
+      # Por eso cortamos antes de compilar.
+      - name: Verificar que existan los secrets
+        env:
+          API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          EMAILJS_SERVICE: ${{ secrets.VITE_EMAILJS_SERVICE_ID }}
+          EMAILJS_TEMPLATE: ${{ secrets.VITE_EMAILJS_TEMPLATE_ID }}
+          EMAILJS_KEY: ${{ secrets.VITE_EMAILJS_PUBLIC_KEY }}
+        run: |
+          faltan=""
+          for v in API_KEY AUTH_DOMAIN PROJECT_ID BUCKET SENDER_ID APP_ID \
+                   EMAILJS_SERVICE EMAILJS_TEMPLATE EMAILJS_KEY; do
+            eval "valor=\$$v"
+            [ -z "$valor" ] && faltan="$faltan $v"
+          done
+          if [ -n "$faltan" ]; then
+            echo "::error::Faltan secrets:$faltan"
+            echo "Agregalos en Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "Los 9 secrets estan presentes."
+
+      # `main` compila como produccion; cualquier otra rama, como QA.
+      # VITE_ENTORNO es lo unico que separa los dos entornos: decide la
+      # coleccion de Firestore, si se mandan correos y si sale la banda de aviso.
+      - name: Elegir entorno segun la rama
+        id: destino
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "entorno=produccion" >> "$GITHUB_OUTPUT"
+            echo "target=produccion" >> "$GITHUB_OUTPUT"
+            echo "url=https://certificados-cji.web.app" >> "$GITHUB_OUTPUT"
+          else
+            echo "entorno=qa" >> "$GITHUB_OUTPUT"
+            echo "target=qa" >> "$GITHUB_OUTPUT"
+            echo "url=https://certificados-cji-qa.web.app" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compilar el sitio (${{ steps.destino.outputs.entorno }})
+        env:
+          VITE_ENTORNO: ${{ steps.destino.outputs.entorno }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_EMAILJS_SERVICE_ID: ${{ secrets.VITE_EMAILJS_SERVICE_ID }}
+          VITE_EMAILJS_TEMPLATE_ID: ${{ secrets.VITE_EMAILJS_TEMPLATE_ID }}
+          VITE_EMAILJS_PUBLIC_KEY: ${{ secrets.VITE_EMAILJS_PUBLIC_KEY }}
+        run: npm run build
+
+      # Comprobacion barata que atrapa el error mas caro posible: desplegar un
+      # build de QA a produccion, o al reves.
+      #
+      # Se lee la marca que Vite estampa en el HTML (ver index.html) y no el
+      # bundle de JavaScript: ahi el minificador conserva las dos cadenas
+      # —`capacitaciones` y `capacitaciones_qa`— aunque solo una se use, asi
+      # que buscarlas no distingue nada. Comprobado, no supuesto.
+      - name: Comprobar que el build quedo en el entorno correcto
+        run: |
+          esperado="${{ steps.destino.outputs.entorno }}"
+          if grep -q "cji-entorno\" content=\"$esperado\"" dist/index.html; then
+            echo "El build quedo marcado como '$esperado'."
+          else
+            echo "::error::El build NO quedo marcado como '$esperado'. Revisa VITE_ENTORNO."
+            grep -o 'cji-entorno" content="[a-z]*"' dist/index.html || echo "(no hay marca en el HTML)"
+            exit 1
+          fi
+
+      - name: Autenticar con la cuenta de servicio
+        run: |
+          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Publicar en Firebase Hosting (${{ steps.destino.outputs.target }})
+        run: |
+          npx firebase-tools@latest deploy \
+            --only hosting:${{ steps.destino.outputs.target }} \
+            --project certificados-cji \
+            --non-interactive
+
+      - name: Resumen
+        run: echo "Desplegado a ${{ steps.destino.outputs.target }} -> ${{ steps.destino.outputs.url }}"

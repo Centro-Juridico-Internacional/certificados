@@ -3,6 +3,7 @@ import { Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import MainLayout from "./layouts/MainLayout";
 import PrivateRoute from "./components/PrivateRoute";
+import BandaEntorno from "./components/BandaEntorno";
 
 const Home = lazy(() => import("./pages/Home"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -27,6 +28,7 @@ const PageFallback = () => (
 function App() {
   return (
     <AuthProvider>
+      <BandaEntorno />
       <MainLayout>
         <Suspense fallback={<PageFallback />}>
           <Routes>

@@ -5,6 +5,15 @@
     <link rel="icon" type="image/png" href="/logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Certificados</title>
+    <!--
+      Entorno con el que se compilo este build. Vite reemplaza %VITE_ENTORNO%
+      al compilar (ver vite.config.ts, que le pone `produccion` por defecto).
+
+      Sirve para dos cosas: el workflow comprueba aqui que no se este
+      desplegando un build de QA a produccion, y cualquiera puede confirmar
+      desde el navegador que sitio esta mirando, con Ver codigo fuente.
+    -->
+    <meta name="cji-entorno" content="%VITE_ENTORNO%" />
   </head>
   <body>
     <div id="root"></div>

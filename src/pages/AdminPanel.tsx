@@ -9,6 +9,7 @@ import {
   query,
 } from "firebase/firestore";
 import { db } from "../firebase";
+import { COLECCION_CAPACITACIONES } from "../entorno";
 import "./AdminPanel.css";
 
 interface Capacitacion {
@@ -47,7 +48,7 @@ const AdminPanel = () => {
   const fetchRegistros = async () => {
     setLoading(true);
     try {
-      const q = query(collection(db, "capacitaciones"), orderBy("creadoEn", "desc"));
+      const q = query(collection(db, COLECCION_CAPACITACIONES), orderBy("creadoEn", "desc"));
       const snapshot = await getDocs(q);
       const data = snapshot.docs.map((d) => ({
         id: d.id,

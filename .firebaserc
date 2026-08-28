@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "certificados-cji"
+  },
+  "targets": {
+    "certificados-cji": {
+      "hosting": {
+        "produccion": [
+          "certificados-cji"
+        ],
+        "qa": [
+          "certificados-cji-qa"
+        ]
+      }
+    }
   }
 }
