@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import diplomaSgSst from "../assets/diploma-sgsst.png";
+import DiplomaEditor from "./DiplomaEditor";
 import "./CertificadoSgSst.css";
 
 // Relación de aspecto nativa de la plantilla (3508 x 2332 px)
@@ -125,6 +126,7 @@ const quitarFondo = (dataUrl: string): Promise<string> =>
   });
 
 const CertificadoSgSst = () => {
+  const [diploma, setDiploma] = useState<"d1" | "d2">("d1");
   const [texto, setTexto] = useState<TextoCertificado>(TEXTO_DEFAULT);
   const [estilos, setEstilos] = useState<Record<ClaveEstilo, Estilo>>(ESTILOS_DEFAULT);
   const [firma1, setFirma1] = useState<Firma>({ img: null, escala: 0.75 });
@@ -311,8 +313,15 @@ const CertificadoSgSst = () => {
           Sistema de Gestión de Seguridad y Salud en el Trabajo, y descárgalo en PDF o imagen. Este
           módulo es independiente del generador de certificados de capacitaciones.
         </p>
+        <div className="sgsst-diploma-tabs">
+          <button className={`sgsst-diploma-tab ${diploma === "d1" ? "activo" : ""}`} onClick={() => setDiploma("d1")}>Diploma 1</button>
+          <button className={`sgsst-diploma-tab ${diploma === "d2" ? "activo" : ""}`} onClick={() => setDiploma("d2")}>Diploma 2</button>
+        </div>
       </header>
 
+      {diploma === "d2" ? (
+        <DiplomaEditor />
+      ) : (
       <div className="sgsst-grid">
         {/* Panel de edición */}
         <div className="sgsst-form">
@@ -439,6 +448,7 @@ const CertificadoSgSst = () => {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

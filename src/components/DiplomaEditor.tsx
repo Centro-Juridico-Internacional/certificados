@@ -3,15 +3,13 @@ import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import "./DiplomaEditor.css";
 
-// Capas del Diploma 2 (nuevo formato descompuesto)
+// Capas del Diploma 2 (formato descompuesto)
 import d2Fondo from "../assets/SG-SST certificado-04.png";
 import d2CornerTL from "../assets/SG-SST certificado-02.png";
 import d2CornerBR from "../assets/SG-SST certificado-03.png";
 import d2Header from "../assets/SG-SST certificado-08.png";
 import d2Seal from "../assets/SG-SST certificado-10.png";
 import d2Qr from "../assets/SG-SST certificado-12.png";
-// Fondo del Diploma 1 (formato plano anterior)
-import d1Fondo from "../assets/diploma-sgsst.png";
 
 // Relación de aspecto del lienzo (A4 apaisado)
 const RATIO = 3508 / 2481;
@@ -44,7 +42,8 @@ interface Layer {
   locked: boolean;
   // imagen
   src?: string;
-  fill?: boolean; // ocupa todo el lienzo sin conservar proporción (fondo)
+  assetKey?: string; // clave de asset de plantilla (para re-vincular tras un nuevo build)
+  fill?: boolean; // ocupa todo el lienzo (fondo)
   // texto
   text?: string;
   font?: string;
@@ -55,48 +54,46 @@ interface Layer {
   align?: "left" | "center" | "right";
 }
 
-type Plantilla = "d1" | "d2";
-
 let idCounter = 0;
-const uid = (p: string) => `${p}-${++idCounter}`;
+// ID único incluso al recargar desde localStorage (evita colisiones con ids guardados)
+const uid = (p: string) => `${p}-${Date.now().toString(36)}-${(++idCounter).toString(36)}`;
 
-const defaultsD2 = (): Layer[] => [
-  { id: uid("l"), type: "image", name: "Fondo", src: d2Fondo, fill: true, x: 0, y: 0, w: 100, visible: true, locked: true },
-  { id: uid("l"), type: "image", name: "Esquina sup. izq.", src: d2CornerTL, x: 0, y: 0, w: 27.6, visible: true, locked: false },
-  { id: uid("l"), type: "image", name: "Esquina inf. der.", src: d2CornerBR, x: 74.2, y: 52.2, w: 25.8, visible: true, locked: false },
-  { id: uid("l"), type: "image", name: "Sello", src: d2Seal, x: 77, y: 4, w: 19.6, visible: true, locked: false },
-  { id: uid("l"), type: "image", name: "Encabezado", src: d2Header, x: 13, y: 11, w: 52, visible: true, locked: false },
-  { id: uid("l"), type: "image", name: "QR / verificación", src: d2Qr, x: 79, y: 30, w: 14.6, visible: true, locked: false },
+// Rutas de los assets de plantilla, para re-vincular al cargar de localStorage
+const ASSET_SRC: Record<string, string> = {
+  fondo: d2Fondo,
+  cornerTL: d2CornerTL,
+  cornerBR: d2CornerBR,
+  header: d2Header,
+  seal: d2Seal,
+  qr: d2Qr,
+};
+
+const defaults = (): Layer[] => [
+  { id: uid("l"), type: "image", name: "Fondo", src: d2Fondo, assetKey: "fondo", fill: true, x: 0, y: 0, w: 100, visible: true, locked: true },
+  { id: uid("l"), type: "image", name: "Esquina sup. izq.", src: d2CornerTL, assetKey: "cornerTL", x: 0, y: 0, w: 27.6, visible: true, locked: false },
+  { id: uid("l"), type: "image", name: "Esquina inf. der.", src: d2CornerBR, assetKey: "cornerBR", x: 74.2, y: 52.2, w: 25.8, visible: true, locked: false },
+  { id: uid("l"), type: "image", name: "Sello", src: d2Seal, assetKey: "seal", x: 77, y: 4, w: 19.6, visible: true, locked: false },
+  { id: uid("l"), type: "image", name: "Encabezado", src: d2Header, assetKey: "header", x: 13, y: 11, w: 52, visible: true, locked: false },
+  { id: uid("l"), type: "image", name: "QR / verificación", src: d2Qr, assetKey: "qr", x: 79, y: 30, w: 14.6, visible: true, locked: false },
   { id: uid("l"), type: "text", name: "Nombre / empresa", text: "NOMBRE DE LA EMPRESA", x: 6, y: 35, w: 58, size: 2.6, color: "#16233a", weight: 700, align: "center", font: FUENTES[6].value, visible: true, locked: false },
   { id: uid("l"), type: "text", name: "Cuerpo", text: "Empresa auditada conforme al Decreto 1072 de 2015, evidenciando el cumplimiento de buenas prácticas en el Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST).\n\nCertificación expedida con base en la licencia vigente según Resolución No. 24171 del 21 de abril de 2025.", x: 6, y: 50, w: 58, size: 1.5, color: "#16233a", weight: 700, align: "center", font: SANS, visible: true, locked: false },
   { id: uid("l"), type: "text", name: "Firma 1", text: "María Camila Pulgarín Ramírez\nAbogada líder coordinadora", x: 4, y: 82, w: 30, size: 1.35, color: "#16233a", weight: 400, align: "center", font: SANS, visible: true, locked: false },
   { id: uid("l"), type: "text", name: "Firma 2", text: "Stefany Valentina Moreno Valencia\nAuditora SG-SST", x: 52, y: 82, w: 30, size: 1.35, color: "#16233a", weight: 400, align: "center", font: SANS, visible: true, locked: false },
 ];
 
-const defaultsD1 = (): Layer[] => [
-  { id: uid("l"), type: "image", name: "Fondo", src: d1Fondo, fill: true, x: 0, y: 0, w: 100, visible: true, locked: true },
-  { id: uid("l"), type: "text", name: "Empresa (título)", text: "", x: 17, y: 47, w: 66, size: 2.3, color: "#14324f", weight: 700, align: "center", font: FUENTES[6].value, visible: true, locked: false },
-  { id: uid("l"), type: "text", name: "Cuerpo", text: "Empresa auditada conforme al Decreto 1072 de 2015, evidenciando el cumplimiento de buenas prácticas en el Sistema de Gestión de seguridad y Salud en el Trabajo (SG-SST).\n\nCertificación expedida con base en la licencia vigente según Resolución No. 24171 del 21 de abril de 2025.", x: 18, y: 56, w: 64, size: 1.5, color: "#16233a", weight: 700, align: "center", font: SANS, visible: true, locked: false },
-  { id: uid("l"), type: "text", name: "Firma 1", text: "María Camila Pulgarín Ramírez\nAbogada líder coordinadora", x: 25, y: 81, w: 28, size: 1.35, color: "#16233a", weight: 400, align: "center", font: SANS, visible: true, locked: false },
-  { id: uid("l"), type: "text", name: "Firma 2", text: "Stefany Valentina Moreno Valencia\nAuditora SG-SST", x: 47, y: 81, w: 28, size: 1.35, color: "#16233a", weight: 400, align: "center", font: SANS, visible: true, locked: false },
-];
+const STORAGE_KEY = "diploma-editor:d2";
 
-const defaultsFor = (p: Plantilla) => (p === "d2" ? defaultsD2() : defaultsD1());
-
-const STORAGE_KEY = (p: Plantilla) => `diploma-editor:${p}`;
-
-const cargarLayers = (p: Plantilla): Layer[] => {
+const cargarLayers = (): Layer[] => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY(p));
+    const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Layer[];
+      const parsed = JSON.parse(raw) as (Layer & { assetKey?: string })[];
       if (Array.isArray(parsed) && parsed.length) {
-        // Re-vincula las rutas de imágenes de plantilla (no se guardan blobs de assets)
-        return parsed;
+        return parsed.map((l) => (l.assetKey && ASSET_SRC[l.assetKey] ? { ...l, src: ASSET_SRC[l.assetKey] } : l));
       }
     }
   } catch { /* ignora */ }
-  return defaultsFor(p);
+  return defaults();
 };
 
 const safeFilename = (raw: string, fallback = "Diploma"): string => {
@@ -121,31 +118,24 @@ interface DragState {
 }
 
 const DiplomaEditor = () => {
-  const [plantilla, setPlantilla] = useState<Plantilla>("d2");
-  const [layers, setLayers] = useState<Layer[]>(() => cargarLayers("d2"));
+  const [layers, setLayers] = useState<Layer[]>(() => cargarLayers());
   const [selId, setSelId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const [capturando, setCapturando] = useState(false);
   const [descargando, setDescargando] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
 
-  // Persistencia por plantilla
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY(plantilla), JSON.stringify(layers)); } catch { /* ignora */ }
-  }, [layers, plantilla]);
-
-  const cambiarPlantilla = (p: Plantilla) => {
-    setPlantilla(p);
-    setLayers(cargarLayers(p));
-    setSelId(null);
-  };
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layers)); } catch { /* ignora */ }
+  }, [layers]);
 
   const sel = useMemo(() => layers.find((l) => l.id === selId) ?? null, [layers, selId]);
 
   const update = (id: string, patch: Partial<Layer>) =>
     setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
 
-  // ─── Interacción de arrastre / redimensionado ───
+  // ─── Arrastre / redimensionado ───
   const onPointerMove = useCallback((e: PointerEvent) => {
     const d = dragRef.current;
     const canvas = canvasRef.current;
@@ -173,6 +163,7 @@ const DiplomaEditor = () => {
   }, [onPointerMove]);
 
   const startDrag = (e: React.PointerEvent, layer: Layer, mode: "move" | "resize") => {
+    if (editId === layer.id) return; // editando texto en línea: no arrastrar
     if (layer.locked) { setSelId(layer.id); return; }
     e.stopPropagation();
     e.preventDefault();
@@ -187,7 +178,7 @@ const DiplomaEditor = () => {
     window.addEventListener("pointerup", onPointerUp);
   };
 
-  // ─── Acciones de capa ───
+  // ─── Acciones ───
   const agregarTexto = () => {
     const l: Layer = { id: uid("l"), type: "text", name: "Texto", text: "Texto nuevo", x: 30, y: 45, w: 40, size: 1.8, color: "#16233a", weight: 400, align: "center", font: SANS, visible: true, locked: false };
     setLayers((prev) => [...prev, l]);
@@ -234,8 +225,8 @@ const DiplomaEditor = () => {
   };
 
   const restablecer = () => {
-    if (!confirm("¿Restablecer esta plantilla a su diseño original? Se perderán los cambios.")) return;
-    setLayers(defaultsFor(plantilla));
+    if (!confirm("¿Restablecer el Diploma 2 a su diseño original? Se perderán los cambios.")) return;
+    setLayers(defaults());
     setSelId(null);
   };
 
@@ -245,10 +236,11 @@ const DiplomaEditor = () => {
     setDescargando(true);
     setCapturando(true);
     setSelId(null);
+    setEditId(null);
     await new Promise((r) => setTimeout(r, 60));
     try {
       const canvas = await html2canvas(canvasRef.current, { scale: 3, useCORS: true, backgroundColor: "#ffffff", logging: false });
-      const nombre = safeFilename(plantilla === "d2" ? "Diploma_2" : "Diploma_1");
+      const nombre = safeFilename("Diploma_2");
       if (tipo === "png") {
         const link = document.createElement("a");
         link.download = `${nombre}.png`;
@@ -273,26 +265,22 @@ const DiplomaEditor = () => {
 
   return (
     <div className="dip-wrap">
-      <header className="dip-head">
-        <div>
-          <h1>Editor de diplomas</h1>
-          <p>Mueve, redimensiona y edita cada elemento del certificado como en Canva. Elige la plantilla, ajusta y descarga en PDF o imagen.</p>
-        </div>
-        <div className="dip-templates">
-          <button className={`dip-tpl ${plantilla === "d1" ? "activo" : ""}`} onClick={() => cambiarPlantilla("d1")}>Diploma 1</button>
-          <button className={`dip-tpl ${plantilla === "d2" ? "activo" : ""}`} onClick={() => cambiarPlantilla("d2")}>Diploma 2</button>
-        </div>
-      </header>
-
       <div className="dip-toolbar">
-        <button className="dip-btn" onClick={agregarTexto}>+ Texto</button>
-        <label className="dip-btn">+ Imagen<input type="file" accept="image/*" hidden onChange={agregarImagen} /></label>
-        <span className="dip-sep" />
-        <button className="dip-btn dip-btn-primary" onClick={() => exportar("pdf")} disabled={descargando}>{descargando ? "Generando..." : "Descargar PDF"}</button>
-        <button className="dip-btn" onClick={() => exportar("png")} disabled={descargando}>Descargar PNG</button>
-        <span className="dip-sep" />
-        <button className="dip-btn dip-btn-ghost" onClick={restablecer}>Restablecer</button>
+        <div className="dip-group">
+          <span className="dip-group-label">Agregar</span>
+          <button className="dip-btn" onClick={agregarTexto}>＋ Texto</button>
+          <label className="dip-btn">＋ Imagen<input type="file" accept="image/*" hidden onChange={agregarImagen} /></label>
+        </div>
+        <div className="dip-group">
+          <span className="dip-group-label">Descargar</span>
+          <button className="dip-btn dip-btn-primary" onClick={() => exportar("pdf")} disabled={descargando}>{descargando ? "Generando..." : "PDF"}</button>
+          <button className="dip-btn dip-btn-outline" onClick={() => exportar("png")} disabled={descargando}>PNG</button>
+        </div>
+        <div className="dip-group dip-group-end">
+          <button className="dip-btn dip-btn-ghost" onClick={restablecer}>↺ Restablecer</button>
+        </div>
       </div>
+      <p className="dip-hint">💡 <strong>Doble clic</strong> en un texto para editarlo. Arrástralo para moverlo y usa el <strong>punto azul</strong> para cambiar el tamaño. El texto del encabezado (“Certificado a:”), el sello y el QR son imágenes del diseño.</p>
 
       <div className="dip-main">
         {/* Lienzo */}
@@ -321,15 +309,31 @@ const DiplomaEditor = () => {
                   </div>
                 );
               }
+              const textStyle: React.CSSProperties = { textAlign: l.align, color: l.color, fontFamily: l.font, fontWeight: l.weight, fontStyle: l.italic ? "italic" : "normal", fontSize: `${l.size}cqw`, lineHeight: 1.35 };
+              const editing = editId === l.id;
               return (
                 <div
                   key={l.id}
-                  className={`dip-layer dip-text ${selected ? "sel" : ""}`}
-                  style={{ ...base, textAlign: l.align, color: l.color, fontFamily: l.font, fontWeight: l.weight, fontStyle: l.italic ? "italic" : "normal", fontSize: `${l.size}cqw`, lineHeight: 1.35, whiteSpace: "pre-wrap" }}
+                  className={`dip-layer dip-text ${selected ? "sel" : ""} ${editing ? "editing" : ""}`}
+                  style={{ ...base, ...textStyle, whiteSpace: "pre-wrap", cursor: editing ? "text" : "move" }}
                   onPointerDown={(e) => startDrag(e, l, "move")}
+                  onDoubleClick={(e) => { e.stopPropagation(); setSelId(l.id); setEditId(l.id); }}
                 >
-                  {l.text}
-                  {selected && <span className="dip-handle" onPointerDown={(e) => startDrag(e, l, "resize")} />}
+                  {editing ? (
+                    <textarea
+                      autoFocus
+                      className="dip-inline-edit"
+                      value={l.text}
+                      style={textStyle}
+                      ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }}
+                      onChange={(e) => { update(l.id, { text: e.target.value }); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+                      onBlur={() => setEditId(null)}
+                      onKeyDown={(e) => { if (e.key === "Escape") setEditId(null); }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  ) : l.text}
+                  {selected && !editing && <span className="dip-handle" onPointerDown={(e) => startDrag(e, l, "resize")} />}
                 </div>
               );
             })}
@@ -338,13 +342,13 @@ const DiplomaEditor = () => {
 
         {/* Panel lateral */}
         <aside className="dip-side">
-          {/* Capas */}
           <div className="dip-panel">
             <h3>Capas</h3>
             <ul className="dip-layers">
               {[...layers].reverse().map((l) => (
                 <li key={l.id} className={l.id === selId ? "sel" : ""} onClick={() => setSelId(l.id)}>
                   <button className="dip-eye" title={l.visible ? "Ocultar" : "Mostrar"} onClick={(e) => { e.stopPropagation(); update(l.id, { visible: !l.visible }); }}>{l.visible ? "👁" : "🚫"}</button>
+                  <span className={`dip-type ${l.type === "text" ? "t" : "i"}`} title={l.type === "text" ? "Texto (editable)" : "Imagen"}>{l.type === "text" ? "T" : "▦"}</span>
                   <span className="dip-layer-name">{l.name}{l.locked ? " 🔒" : ""}</span>
                   <button className="dip-mini" title="Subir" onClick={(e) => { e.stopPropagation(); mover(l.id, 1); }}>▲</button>
                   <button className="dip-mini" title="Bajar" onClick={(e) => { e.stopPropagation(); mover(l.id, -1); }}>▼</button>
@@ -353,10 +357,12 @@ const DiplomaEditor = () => {
             </ul>
           </div>
 
-          {/* Propiedades */}
           <div className="dip-panel">
             <h3>Propiedades</h3>
-            {!sel && <p className="dip-empty">Selecciona un elemento en el lienzo o en la lista de capas.</p>}
+            {!sel && <p className="dip-empty">Selecciona un elemento en el lienzo o en la lista de capas. Para editar texto, elige una capa <strong>T</strong> (o haz doble clic en el texto).</p>}
+            {sel && sel.type === "image" && !sel.fill && (
+              <p className="dip-empty" style={{ marginBottom: 10 }}>Elemento de <strong>imagen</strong>. Para editar texto, selecciona una capa <strong>T</strong>.</p>
+            )}
             {sel && (
               <div className="dip-props">
                 <div className="dip-prop-row">

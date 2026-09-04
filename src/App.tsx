@@ -10,7 +10,6 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Login = lazy(() => import("./pages/Login"));
 const Certificados = lazy(() => import("./pages/Certificados"));
 const CertificadosSgSst = lazy(() => import("./pages/CertificadosSgSst"));
-const Diplomas = lazy(() => import("./pages/Diplomas"));
 
 const PageFallback = () => (
   <div style={{
@@ -63,14 +62,6 @@ function App() {
               element={
                 <PrivateRoute>
                   <CertificadosSgSst />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="/diplomas"
-              element={
-                <PrivateRoute>
-                  <Diplomas />
                 </PrivateRoute>
               }
             />
